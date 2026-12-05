@@ -376,7 +376,13 @@ jobs:
             echo "Added SSH public key for rdpuser."
           fi
 
+          # sshd is not running yet on the runner, so its privilege-separation
+          # directory does not exist; create it or the config test fails.
+          sudo mkdir -p /run/sshd
+          sudo chmod 755 /run/sshd
+
           sudo sshd -t
+          sudo systemctl enable ssh 2>/dev/null || true
           sudo systemctl restart ssh
           sudo sshd -T | grep -iE '^(passwordauthentication|kbdinteractiveauthentication)'
           echo "SSH ready on ${TAILSCALE_IP}:22"
