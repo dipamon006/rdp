@@ -344,6 +344,43 @@ jobs:
           echo "RDP not reachable on the Tailscale IP."
           exit 1
 
+      - name: Enable SSH (Tailscale only)
+        shell: bash
+        env:
+          SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
+        run: |
+          set -Eeuo pipefail
+
+          # Allow SSH (22) only from loopback and Tailscale; drop everything else.
+          for ipt in iptables ip6tables; do
+            sudo "$ipt" -I INPUT 1 -p tcp --dport 22 -j DROP
+            sudo "$ipt" -I INPUT 1 -p tcp --dport 22 -i tailscale0 -j ACCEPT
+            sudo "$ipt" -I INPUT 1 -p tcp --dport 22 -i lo -j ACCEPT
+          done
+
+          # Runner image is key-only. Enable password login for rdpuser
+          # (same password as RDP). "10-" is read before the image's own
+          # drop-ins, and sshd uses the first value it sees.
+          sudo tee /etc/ssh/sshd_config.d/10-rdpuser.conf > /dev/null <<'EOF'
+          PasswordAuthentication yes
+          KbdInteractiveAuthentication yes
+          UsePAM yes
+          EOF
+
+          # Optional: also allow key login if an SSH_PUBLIC_KEY secret exists.
+          if [[ -n "${SSH_PUBLIC_KEY:-}" ]]; then
+            sudo -u rdpuser mkdir -p -m 700 /home/rdpuser/.ssh
+            printf '%s\n' "$SSH_PUBLIC_KEY" | \
+              sudo -u rdpuser tee /home/rdpuser/.ssh/authorized_keys > /dev/null
+            sudo chmod 600 /home/rdpuser/.ssh/authorized_keys
+            echo "Added SSH public key for rdpuser."
+          fi
+
+          sudo sshd -t
+          sudo systemctl restart ssh
+          sudo sshd -T | grep -iE '^(passwordauthentication|kbdinteractiveauthentication)'
+          echo "SSH ready on ${TAILSCALE_IP}:22"
+
       - name: Print connection details
         shell: bash
         run: |
@@ -354,6 +391,7 @@ jobs:
           echo "Password   : GitHub secret VNC_PASSWORD"
           echo "Backup     : ${{ inputs.backup && 'enabled' || 'disabled' }}"
           echo "=========================================="
+          echo "SSH        : ssh rdpuser@${TAILSCALE_IP}  (same password)"
           echo "Linux: xfreerdp3 /v:${TAILSCALE_IP} /u:rdpuser /cert:tofu /dynamic-resolution +clipboard /network:auto /gfx /f"
           echo "End the session with Log Out (power off is disabled)."
 
