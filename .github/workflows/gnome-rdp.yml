@@ -2,6 +2,11 @@ name: GNOME Desktop + Tailscale + RDP
 
 on:
   workflow_dispatch:
+    inputs:
+      backup:
+        description: "Restore and save the encrypted home backup"
+        type: boolean
+        default: true
 
 permissions:
   actions: read
@@ -15,7 +20,13 @@ jobs:
     steps:
       - name: Record job start time
         shell: bash
-        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+        run: |
+          echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+          if [[ "${{ inputs.backup }}" == "true" ]]; then
+            echo "RUN_MINUTES=330" >> "$GITHUB_ENV"   # leaves 20 min for backup
+          else
+            echo "RUN_MINUTES=340" >> "$GITHUB_ENV"   # no backup, only a small margin
+          fi
 
       - name: Remove snap completely
         shell: bash
@@ -116,6 +127,7 @@ jobs:
           sudo chown -R rdpuser:rdpuser /home/rdpuser
 
       - name: Restore encrypted home backup
+        if: inputs.backup
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -340,6 +352,7 @@ jobs:
           echo "RDP server : ${TAILSCALE_IP}:3389"
           echo "User       : rdpuser"
           echo "Password   : GitHub secret VNC_PASSWORD"
+          echo "Backup     : ${{ inputs.backup && 'enabled' || 'disabled' }}"
           echo "=========================================="
           echo "Linux: xfreerdp3 /v:${TAILSCALE_IP} /u:rdpuser /cert:tofu /dynamic-resolution +clipboard /network:auto /gfx /f"
           echo "End the session with Log Out (power off is disabled)."
@@ -347,10 +360,10 @@ jobs:
       - name: Keep desktop alive
         shell: bash
         run: |
-          # Stay up until 330 minutes after job start (20 min left for backup).
-          # Logging out of GNOME ends the session and goes straight to backup.
+          # Stay up until RUN_MINUTES after job start (330 with backup, 340 without).
+          # Logging out of GNOME ends the session and goes straight to backup (if enabled).
           # Closing the RDP window only disconnects; the session keeps running.
-          deadline=$(( JOB_START + 330 * 60 ))
+          deadline=$(( JOB_START + RUN_MINUTES * 60 ))
           down=0
           while (( $(date +%s) < deadline )); do
             if systemctl is-active --quiet gnome-rdp-session.service; then
@@ -358,12 +371,12 @@ jobs:
             else
               down=$((down + 1))
               if (( down >= 2 )); then
-                echo "GNOME session ended (logged out). Starting backup."
+                echo "GNOME session ended (logged out)."
                 exit 0
               fi
             fi
             left=$(( (deadline - $(date +%s)) / 60 ))
-            echo "[$(date '+%H:%M:%S')] GNOME running — ${left} min left before backup"
+            echo "[$(date '+%H:%M:%S')] GNOME running — ${left} min left"
             sleep 60
           done
 
@@ -377,7 +390,7 @@ jobs:
 
       - name: Create encrypted home backup
         id: backup
-        if: always() && steps.rdp.outputs.started == 'true'
+        if: always() && inputs.backup && steps.rdp.outputs.started == 'true'
         shell: bash
         env:
           BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
@@ -411,7 +424,7 @@ jobs:
           echo "Encrypted backup ready."
 
       - name: Upload persistent home backup
-        if: always() && steps.backup.outcome == 'success'
+        if: always() && inputs.backup && steps.backup.outcome == 'success'
         uses: actions/upload-artifact@v7
         with:
           name: desktop-home-backup
