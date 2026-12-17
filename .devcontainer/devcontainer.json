@@ -1,0 +1,20 @@
+{
+  "name": "GNOME desktop (VNC + Azure relay)",
+  "build": { "dockerfile": "Dockerfile" },
+  "remoteUser": "vscode",
+
+  // Runs on every start (create, resume after idle stop, rebuild).
+  "postStartCommand": "sudo --preserve-env=VNC_PASSWORD,FRP_SERVER,FRP_TOKEN,DESKTOP_GEOMETRY /usr/local/bin/start-desktop",
+
+  "containerEnv": { "DESKTOP_GEOMETRY": "1920x1080" },
+
+  // Fallback without the relay: gh codespace ports forward 5901:5901
+  "forwardPorts": [5901],
+  "portsAttributes": { "5901": { "label": "GNOME VNC", "onAutoForward": "silent" } },
+
+  "secrets": {
+    "VNC_PASSWORD": { "description": "Desktop password, 12+ characters (VNC login user: vscode)" },
+    "FRP_SERVER":   { "description": "Azure relay IP or hostname" },
+    "FRP_TOKEN":    { "description": "frps auth token" }
+  }
+}
