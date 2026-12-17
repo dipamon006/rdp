@@ -1,5 +1,6 @@
-# GNOME desktop for GitHub Codespaces (Ubuntu 24.04, X11 over TigerVNC).
-# Codespaces containers have no systemd, so start-desktop runs GNOME without it.
+# GNOME desktop over RDP for GitHub Codespaces (Ubuntu 24.04).
+# GNOME Shell runs headless (Wayland) and GNOME Remote Desktop serves RDP.
+# Codespaces containers have no systemd, so start-desktop runs it all by hand.
 FROM mcr.microsoft.com/devcontainers/base:noble
 
 ARG FRP_VERSION=0.72.0
@@ -21,8 +22,8 @@ RUN apt-get update \
       gnome-shell-extension-ubuntu-dock gnome-shell-extension-appindicator \
       yaru-theme-gnome-shell yaru-theme-gtk yaru-theme-icon fonts-ubuntu \
       libgl1-mesa-dri xdg-desktop-portal-gnome dconf-cli \
-      dbus dbus-x11 at-spi2-core x11-xserver-utils xclip \
-      tigervnc-standalone-server tigervnc-tools \
+      dbus dbus-x11 at-spi2-core xwayland \
+      gnome-remote-desktop pipewire pipewire-pulse wireplumber fuse3 openssl iproute2 \
       chromium fonts-noto-color-emoji \
       curl wget unzip htop \
  && apt-get clean && rm -rf /var/lib/apt/lists/*
@@ -34,18 +35,13 @@ RUN curl -fsSL -o /tmp/frp.tgz \
  && install -m 755 "/tmp/frp_${FRP_VERSION}_linux_amd64/frpc" /usr/local/bin/frpc \
  && rm -rf /tmp/frp*
 
-# GNOME session without the parts that need logind/upower (power, rfkill, etc.).
-RUN printf '%s\n' '[GNOME Session]' 'Name=Ubuntu (VNC)' \
-      'RequiredComponents=org.gnome.Shell;org.gnome.SettingsDaemon.A11ySettings;org.gnome.SettingsDaemon.Color;org.gnome.SettingsDaemon.Datetime;org.gnome.SettingsDaemon.Housekeeping;org.gnome.SettingsDaemon.Keyboard;org.gnome.SettingsDaemon.MediaKeys;org.gnome.SettingsDaemon.Sound;org.gnome.SettingsDaemon.XSettings;' \
-      > /usr/share/gnome-session/sessions/vnc.session
-
 # Defaults: no lock screen, no blanking, dark Yaru theme.
 RUN mkdir -p /etc/dconf/profile /etc/dconf/db/local.d \
  && printf 'user-db:user\nsystem-db:local\n' > /etc/dconf/profile/user \
  && printf '%s\n' \
       '[org/gnome/desktop/screensaver]' 'lock-enabled=false' 'idle-activation-enabled=false' '' \
       '[org/gnome/desktop/session]' 'idle-delay=uint32 0' '' \
-      '[org/gnome/desktop/lockdown]' 'disable-lock-screen=true' 'disable-log-out=true' '' \
+      '[org/gnome/desktop/lockdown]' 'disable-lock-screen=true' 'disable-log-out=true' 'disable-user-switching=true' '' \
       '[org/gnome/desktop/interface]' "color-scheme='prefer-dark'" "gtk-theme='Yaru-dark'" "icon-theme='Yaru'" '' \
       '[org/gnome/shell]' "favorite-apps=['chromium.desktop', 'org.gnome.Nautilus.desktop', 'org.gnome.Terminal.desktop', 'org.gnome.TextEditor.desktop', 'gnome-control-center.desktop']" \
       > /etc/dconf/db/local.d/00-vnc \
@@ -58,4 +54,5 @@ RUN mkdir -p /etc/chromium.d \
       > /etc/chromium.d/codespace
 
 COPY start-desktop.sh /usr/local/bin/start-desktop
-RUN chmod 755 /usr/local/bin/start-desktop
+COPY gnome-rdp-session /usr/local/bin/gnome-rdp-session
+RUN chmod 755 /usr/local/bin/start-desktop /usr/local/bin/gnome-rdp-session
